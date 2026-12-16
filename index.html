@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stream Scene Canvas - Color & Stroke</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      color: #ffffff;
+      user-select: none;
+    }
+
+    /* พื้นที่จัดซีน */
+    #canvas {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+    }
+
+    /* กล่องแต่ละชิ้นในซีน */
+    .scene-item {
+      position: absolute;
+      min-width: 180px;
+      min-height: 80px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: rgba(15, 23, 42, 0.25);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      resize: both;
+    }
+
+    /* แถบจับลากย้ายและปุ่มควบคุมของแต่ละกล่อง */
+    .item-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 8px;
+      background: rgba(15, 23, 42, 0.88);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 11px;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .item-bar:active {
+      cursor: grabbing;
+    }
+
+    .item-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      opacity: 0.9;
+      flex: 1;
+    }
+
+    .bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: nowrap;
+    }
+
+    .ctrl-btn,
+    .del-btn {
+      border: 0;
+      border-radius: 6px;
+      padding: 2px 6px;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .ctrl-btn {
+      background: #334155;
+    }
+
+    .del-btn {
+      background: #dc2626;
+    }
+
+    .mini-color {
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: 1px solid rgba(255, 255, 255, 0.4);
+      border-radius: 4px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .item-body {
+      width: 100%;
+      height: calc(100% - 25px);
+      position: relative;
+      background: transparent;
+      overflow: hidden;
+    }
+
+    .item-body iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: transparent;
+    }
+
+    /* ป้องกัน iframe แย่งเหตุการณ์ลากขณะกำลังลากกล่อง */
+    .dragging .item-body iframe {
+      pointer-events: none;
+    }
+
+    .text-widget {
+      width: 100%;
+      height: 100%;
+      padding: 10px 12px;
+      line-height: 1.35;
+      word-break: break-word;
+      background: transparent;
+    }
+
+    /* ซ่อนกรอบและแถบควบคุมเมื่อเข้าสู่โหมดสตรีมคลีน */
+    body.stream-mode .item-bar,
+    body.stream-mode .toolbar {
+      display: none !important;
+    }
+
+    body.stream-mode .scene-item {
+      border-color: transparent;
+      background: transparent;
+      resize: none;
+    }
+
+    /* แถบเครื่องมือด้านล่างสำหรับเพิ่มกล่อง/ตั้งค่าฟอนต์/สี/สโตก/สลับโหมด */
+    .toolbar {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      z-index: 9999;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(8px);
+    }
+
+    .toolbar input,
+    .toolbar select {
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(2, 6, 23, 0.88);
+      color: #fff;
+      font-size: 12px;
+    }
+
+    .toolbar input[type="text"] {
+      flex: 1 1 170px;
+      min-width: 120px;
+    }
+
+    .toolbar input[type="number"] {
+      width: 68px;
+    }
+
+    .toolbar input[type="color"] {
+      width: 34px;
+      height: 30px;
+      padding: 2px;
+      cursor: pointer;
+    }
+
+    .tool-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: #e2e8f0;
+    }
+
+    .toolbar button {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+      background: #2563eb;
+      cursor: pointer;
+    }
+
+    .toolbar button.gray {
+      background: #475569;
+    }
+
+    .toolbar button.danger {
+      background: #991b1b;
+    }
+
+    /* ปุ่มเล็กๆ มุมบนขวาสำหรับเรียกแถบเครื่องมือกลับมาในโหมดสตรีม */
+    .unhide-btn {
+      display: none;
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      z-index: 9999;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(15, 23, 42, 0.75);
+      color: #fff;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    body.stream-mode .unhide-btn {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas"></div>
+
+  <button id="unhideBtn" class="unhide-btn" type="button">ตั้งค่าซีน</button>
+
+  <div id="toolbar" class="toolbar">
+    <select id="typeSelect">
+      <option value="text">ป้ายข้อความ</option>
+      <option value="url">URL / วิดเจ็ต</option>
+    </select>
+    <input id="valueInput" type="text" placeholder="พิมพ์ข้อความ หรือวางลิงก์ https://..." />
+    <select id="fontSelect" title="เลือกฟอนต์ข้อความ">
+      <option value='"Segoe UI", Tahoma, Geneva, Verdana, sans-serif'>Sans / ทั่วไป</option>
+      <option value='"Arial Black", Impact, sans-serif'>หนา / หัวข้อ</option>
+      <option value='"Courier New", Courier, monospace'>Monospace / โค้ด</option>
+      <option value='Georgia, "Times New Roman", serif'>Serif / คลาสสิก</option>
+      <option value='"Comic Sans MS", cursive, sans-serif'>ลายมือ / สนุกสนาน</option>
+    </select>
+    <input id="fontSizeInput" type="number" min="10" max="120" value="20" title="ขนาดฟอนต์ (px)" />
+
+    <span class="tool-group">
+      <span>สีตัวอักษร</span>
+      <input id="textColorInput" type="color" value="#ffffff" title="สีตัวอักษร" />
+    </span>
+
+    <span class="tool-group">
+      <span>สโตก</span>
+      <input id="strokeColorInput" type="color" value="#000000" title="สีขอบสโตก" />
+      <input id="strokeWidthInput" type="number" min="0" max="12" step="0.5" value="2" title="ความหนาสโตก (px)" />
+    </span>
+
+    <button id="addBtn" type="button">+ เพิ่มกล่อง</button>
+    <button id="streamModeBtn" class="gray" type="button">โหมดสตรีม (ซ่อนแถบ)</button>
+    <button id="clearAllBtn" class="danger" type="button">ลบทั้งหมด</button>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "coco_stream_scene_items_v3";
+    const canvas = document.getElementById("canvas");
+    const typeSelect = document.getElementById("typeSelect");
+    const valueInput = document.getElementById("valueInput");
+    const fontSelect = document.getElementById("fontSelect");
+    const fontSizeInput = document.getElementById("fontSizeInput");
+    const textColorInput = document.getElementById("textColorInput");
+    const strokeColorInput = document.getElementById("strokeColorInput");
+    const strokeWidthInput = document.getElementById("strokeWidthInput");
+    const addBtn = document.getElementById("addBtn");
+    const streamModeBtn = document.getElementById("streamModeBtn");
+    const unhideBtn = document.getElementById("unhideBtn");
+    const clearAllBtn = document.getElementById("clearAllBtn");
+
+    let items = [];
+
+    function saveItems() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    }
+
+    function buildStrokeShadow(width, color) {
+      if (!width || width <= 0) {
+        return "0 2px 6px rgba(0, 0, 0, 0.5)";
+      }
+      const w = width;
+      return [
+        `${w}px 0 0 ${color}`,
+        `${-w}px 0 0 ${color}`,
+        `0 ${w}px 0 ${color}`,
+        `0 ${-w}px 0 ${color}`,
+        `${w}px ${w}px 0 ${color}`,
+        `${-w}px ${w}px 0 ${color}`,
+        `${w}px ${-w}px 0 ${color}`,
+        `${-w}px ${-w}px 0 ${color}`
+      ].join(", ");
+    }
+
+    function applyTextStylesToEl(el, item) {
+      const size = item.fontSize || 20;
+      const font = item.fontFamily || '"Segoe UI", Tahoma, Geneva, Verdana, sans-serif';
+      const color = item.color || "#ffffff";
+      const strokeColor = item.strokeColor || "#000000";
+      const strokeWidth = Number.isFinite(item.strokeWidth) ? item.strokeWidth : 2;
+
+      el.style.fontSize = `${size}px`;
+      el.style.fontFamily = font;
+      el.style.color = color;
+      el.style.webkitTextStroke = strokeWidth > 0 ? `${strokeWidth}px ${strokeColor}` : "0px transparent";
+      el.style.textShadow = buildStrokeShadow(strokeWidth, strokeColor);
+      el.style.paintOrder = "stroke fill";
+    }
+
+    function loadItems() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          items = JSON.parse(raw);
+        }
+      } catch (e) {
+        items = [];
+      }
+
+      if (!Array.isArray(items) || items.length === 0) {
+        items = [
+          {
+            id: "item-" + Date.now() + "-1",
+            type: "text",
+            value: "ยินดีต้อนรับเข้าสู่สตรีม — ปรับสีและสโตกได้ทันที",
+            fontFamily: '"Segoe UI", Tahoma, Geneva, Verdana, sans-serif',
+            fontSize: 20,
+            color: "#ffffff",
+            strokeColor: "#000000",
+            strokeWidth: 2,
+            x: 20,
+            y: 20,
+            w: 340,
+            h: 110
+          }
+        ];
+        saveItems();
+      }
+    }
+
+    function createItemElement(item) {
+      const box = document.createElement("div");
+      box.className = "scene-item";
+      box.dataset.id = item.id;
+      box.style.left = `${item.x}px`;
+      box.style.top = `${item.y}px`;
+      box.style.width = `${item.w}px`;
+      box.style.height = `${item.h}px`;
+
+      const bar = document.createElement("div");
+      bar.className = "item-bar";
+
+      const title = document.createElement("span");
+      title.className = "item-title";
+      title.textContent = item.type === "url" ? `URL: ${item.value}` : `ข้อความ (${item.fontSize || 20}px)`;
+
+      const actions = document.createElement("div");
+      actions.className = "bar-actions";
+
+      let textDiv = null;
+
+      if (item.type === "text") {
+        const decBtn = document.createElement("button");
+        decBtn.className = "ctrl-btn";
+        decBtn.type = "button";
+        decBtn.textContent = "A-";
+        decBtn.title = "ลดขนาดฟอนต์";
+
+        const incBtn = document.createElement("button");
+        incBtn.className = "ctrl-btn";
+        incBtn.type = "button";
+        incBtn.textContent = "A+";
+        incBtn.title = "เพิ่มขนาดฟอนต์";
+
+        const fontCycleBtn = document.createElement("button");
+        fontCycleBtn.className = "ctrl-btn";
+        fontCycleBtn.type = "button";
+        fontCycleBtn.textContent = "ฟอนต์";
+        fontCycleBtn.title = "สลับรูปแบบฟอนต์";
+
+        const colorPicker = document.createElement("input");
+        colorPicker.className = "mini-color";
+        colorPicker.type = "color";
+        colorPicker.value = item.color || "#ffffff";
+        colorPicker.title = "เปลี่ยนสีตัวอักษร";
+
+        const strokePicker = document.createElement("input");
+        strokePicker.className = "mini-color";
+        strokePicker.type = "color";
+        strokePicker.value = item.strokeColor || "#000000";
+        strokePicker.title = "เปลี่ยนสีสโตก";
+
+        const strokeToggleBtn = document.createElement("button");
+        strokeToggleBtn.className = "ctrl-btn";
+        strokeToggleBtn.type = "button";
+        strokeToggleBtn.textContent = `สโตก:${item.strokeWidth ?? 2}`;
+        strokeToggleBtn.title = "วนปรับความหนาสโตก (0 / 1.5 / 2 / 3.5 / 5)";
+
+        function syncText() {
+          if (!textDiv) return;
+          applyTextStylesToEl(textDiv, item);
+          title.textContent = `ข้อความ (${item.fontSize || 20}px)`;
+          strokeToggleBtn.textContent = `สโตก:${item.strokeWidth ?? 2}`;
+          saveItems();
+        }
+
+        decBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          item.fontSize = Math.max(10, (item.fontSize || 20) - 2);
+          syncText();
+        });
+
+        incBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          item.fontSize = Math.min(120, (item.fontSize || 20) + 2);
+          syncText();
+        });
+
+        fontCycleBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const options = Array.from(fontSelect.options).map((opt) => opt.value);
+          const idx = options.indexOf(item.fontFamily);
+          item.fontFamily = options[(idx + 1) % options.length];
+          syncText();
+        });
+
+        colorPicker.addEventListener("input", (e) => {
+          e.stopPropagation();
+          item.color = e.target.value;
+          syncText();
+        });
+
+        strokePicker.addEventListener("input", (e) => {
+          e.stopPropagation();
+          item.strokeColor = e.target.value;
+          syncText();
+        });
+
+        strokeToggleBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const widths = [0, 1.5, 2, 3.5, 5];
+          const cur = item.strokeWidth ?? 2;
+          const idx = widths.indexOf(cur);
+          item.strokeWidth = widths[(idx + 1) % widths.length];
+          syncText();
+        });
+
+        actions.appendChild(decBtn);
+        actions.appendChild(incBtn);
+        actions.appendChild(fontCycleBtn);
+        actions.appendChild(colorPicker);
+        actions.appendChild(strokePicker);
+        actions.appendChild(strokeToggleBtn);
+      }
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "del-btn";
+      delBtn.type = "button";
+      delBtn.textContent = "ลบ";
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        items = items.filter((it) => it.id !== item.id);
+        saveItems();
+        box.remove();
+      });
+
+      actions.appendChild(delBtn);
+      bar.appendChild(title);
+      bar.appendChild(actions);
+
+      const body = document.createElement("div");
+      body.className = "item-body";
+
+      if (item.type === "url") {
+        const iframe = document.createElement("iframe");
+        iframe.src = item.value;
+        iframe.setAttribute("allowtransparency", "true");
+        body.appendChild(iframe);
+      } else {
+        textDiv = document.createElement("div");
+        textDiv.className = "text-widget";
+        textDiv.textContent = item.value;
+        applyTextStylesToEl(textDiv, item);
+        body.appendChild(textDiv);
+      }
+
+      // ระบบลากย้ายกล่อง (รองรับทั้งเมาส์และทัชสกรีน)
+      let isDragging = false;
+      let startX = 0;
+      let startY = 0;
+      let origX = item.x;
+      let origY = item.y;
+
+      bar.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("button") || e.target.closest("input")) return;
+        isDragging = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        origX = parseFloat(box.style.left) || 0;
+        origY = parseFloat(box.style.top) || 0;
+        document.body.classList.add("dragging");
+        bar.setPointerCapture(e.pointerId);
+      });
+
+      bar.addEventListener("pointermove", (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        const nextX = Math.max(0, origX + dx);
+        const nextY = Math.max(0, origY + dy);
+        box.style.left = `${nextX}px`;
+        box.style.top = `${nextY}px`;
+      });
+
+      function finishDrag() {
+        if (!isDragging) return;
+        isDragging = false;
+        document.body.classList.remove("dragging");
+        const target = items.find((it) => it.id === item.id);
+        if (target) {
+          target.x = parseFloat(box.style.left) || 0;
+          target.y = parseFloat(box.style.top) || 0;
+          target.w = box.offsetWidth;
+          target.h = box.offsetHeight;
+          saveItems();
+        }
+      }
+
+      bar.addEventListener("pointerup", finishDrag);
+      bar.addEventListener("pointercancel", finishDrag);
+
+      const observer = new ResizeObserver(() => {
+        const target = items.find((it) => it.id === item.id);
+        if (target) {
+          target.w = box.offsetWidth;
+          target.h = box.offsetHeight;
+          saveItems();
+        }
+      });
+      observer.observe(box);
+
+      box.appendChild(bar);
+      box.appendChild(body);
+      return box;
+    }
+
+    function renderAll() {
+      canvas.innerHTML = "";
+      items.forEach((item) => {
+        canvas.appendChild(createItemElement(item));
+      });
+    }
+
+    addBtn.addEventListener("click", () => {
+      const val = valueInput.value.trim();
+      if (!val) return;
+      const type = typeSelect.value;
+      const parsedSize = Math.min(120, Math.max(10, parseInt(fontSizeInput.value, 10) || 20));
+      const parsedStroke = Math.min(12, Math.max(0, parseFloat(strokeWidthInput.value) || 0));
+
+      const newItem = {
+        id: "item-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+        type,
+        value: val,
+        fontFamily: fontSelect.value,
+        fontSize: parsedSize,
+        color: textColorInput.value,
+        strokeColor: strokeColorInput.value,
+        strokeWidth: parsedStroke,
+        x: 30 + ((items.length * 24) % 140),
+        y: 60 + ((items.length * 24) % 160),
+        w: type === "url" ? 320 : 300,
+        h: type === "url" ? 220 : Math.max(85, parsedSize * 3.2)
+      };
+
+      items.push(newItem);
+      saveItems();
+      canvas.appendChild(createItemElement(newItem));
+      valueInput.value = "";
+    });
+
+    streamModeBtn.addEventListener("click", () => {
+      document.body.classList.add("stream-mode");
+    });
+
+    unhideBtn.addEventListener("click", () => {
+      document.body.classList.remove("stream-mode");
+    });
+
+    clearAllBtn.addEventListener("click", () => {
+      items = [];
+      saveItems();
+      renderAll();
+    });
+
+    if (new URLSearchParams(window.location.search).get("stream") === "1") {
+      document.body.classList.add("stream-mode");
+    }
+
+    loadItems();
+    renderAll();
+  </script>
+</body>
+</html>
